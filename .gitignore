@@ -1,0 +1,22 @@
+# Secrets and local environment
+.env
+server/.env
+
+# Local databases and Python environments
+server/*.db*
+server/.venv/
+server/__pycache__/
+server/.pytest_cache/
+**/__pycache__/
+.pytest_cache/
+
+# Swift & Xcode build / user artifacts
+ios/build/
+ios/NutriCore/build/
+ios/NutriCore/.build/
+ios/NutriPulse.xcodeproj/-Xcc/
+ios/**/.DS_Store
+.DS_Store
+*.xcuserdata
+xcuserdata/
+DerivedData/
