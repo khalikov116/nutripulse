@@ -15,6 +15,9 @@ struct NutriPulseApp: App {
                 } else {
                     MainTabView()
                         .environment(store)
+                        .onOpenURL { url in
+                            _ = store.handleIncomingURL(url)
+                        }
                 }
             }
         }
@@ -33,23 +36,29 @@ struct MainTabView: View {
                 }
                 .tag(0)
 
+            HealthDashboardView()
+                .tabItem {
+                    Label("Здоровье", systemImage: "figure.mind.and.body")
+                }
+                .tag(1)
+
             DietPlanView()
                 .tabItem {
                     Label("Диета", systemImage: "heart.text.square.fill")
                 }
-                .tag(1)
+                .tag(2)
 
             MultiplayerView()
                 .tabItem {
                     Label("Друзья", systemImage: "person.3.fill")
                 }
-                .tag(2)
+                .tag(3)
 
             ProfileSettingsView()
                 .tabItem {
                     Label("Профиль", systemImage: "person.crop.circle.fill")
                 }
-                .tag(3)
+                .tag(4)
         }
     }
 }

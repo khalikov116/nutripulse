@@ -8,6 +8,8 @@ public struct AppSnapshot: Codable, Sendable, Equatable {
     public var patterns: [FoodPattern]
     public var groups: [GroupSummary]
     public var measurements: [BodyMeasurement]
+    public var wellnessByDate: [String: DailyWellnessLog]
+    public var postureSettings: PostureReminderSettings
 
     public init(
         deviceToken: String = UUID().uuidString,
@@ -16,7 +18,9 @@ public struct AppSnapshot: Codable, Sendable, Equatable {
         mealsByDate: [String: [MealLog]] = [:],
         patterns: [FoodPattern] = [],
         groups: [GroupSummary] = [],
-        measurements: [BodyMeasurement] = []
+        measurements: [BodyMeasurement] = [],
+        wellnessByDate: [String: DailyWellnessLog] = [:],
+        postureSettings: PostureReminderSettings = PostureReminderSettings()
     ) {
         self.deviceToken = deviceToken
         self.serverURL = serverURL
@@ -25,6 +29,8 @@ public struct AppSnapshot: Codable, Sendable, Equatable {
         self.patterns = patterns
         self.groups = groups
         self.measurements = measurements
+        self.wellnessByDate = wellnessByDate
+        self.postureSettings = postureSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +42,8 @@ public struct AppSnapshot: Codable, Sendable, Equatable {
         self.patterns = try c.decodeIfPresent([FoodPattern].self, forKey: .patterns) ?? []
         self.groups = try c.decodeIfPresent([GroupSummary].self, forKey: .groups) ?? []
         self.measurements = try c.decodeIfPresent([BodyMeasurement].self, forKey: .measurements) ?? []
+        self.wellnessByDate = try c.decodeIfPresent([String: DailyWellnessLog].self, forKey: .wellnessByDate) ?? [:]
+        self.postureSettings = try c.decodeIfPresent(PostureReminderSettings.self, forKey: .postureSettings) ?? PostureReminderSettings()
     }
 }
 

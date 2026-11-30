@@ -29,8 +29,21 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Камера нужна, чтобы фотографировать блюда для быстрого подсчёта калорий и витаминов.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Доступ к датчику движения нужен для автоматического подсчёта шагов за день.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Доступ к фото нужен, чтобы загружать снимки блюд из галереи.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.example.nutripulse</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nutripulse</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

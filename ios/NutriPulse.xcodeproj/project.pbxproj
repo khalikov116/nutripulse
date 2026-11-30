@@ -9,6 +9,9 @@
 /* Begin PBXBuildFile section */
 		028CE96DCF05964975C8FCDB /* DietPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 992EFD9C08C82173962FB4FA /* DietPlanView.swift */; };
 		B1C2D3E4F5A60718293A4B5D /* MeasurementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* MeasurementsView.swift */; };
+		E1A2B3C4E5F60718293A4B11 /* PedometerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4E5F60718293A4B11 /* PedometerService.swift */; };
+		E1A2B3C4E5F60718293A4B12 /* PostureReminderManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4E5F60718293A4B12 /* PostureReminderManager.swift */; };
+		E1A2B3C4E5F60718293A4B13 /* HealthDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4E5F60718293A4B13 /* HealthDashboardView.swift */; };
 		09C6CCB2EDEEA65705DE858B /* NutriCore in Frameworks */ = {isa = PBXBuildFile; productRef = 8E53E8E1E4B5941C8BEE738C /* NutriCore */; };
 		0C598465A56F79384CFF1877 /* MultiplayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F57C26A34B332D8AA09BA05 /* MultiplayerView.swift */; };
 		292361F4054686A9371C5B04 /* VitaminAlertBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6DD4EF9B1F1BCF630ACAE6E /* VitaminAlertBanner.swift */; };
@@ -42,6 +45,9 @@
 		91CFC882081DB1E48FCADA14 /* MacroRingsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroRingsCard.swift; sourceTree = "<group>"; };
 		992EFD9C08C82173962FB4FA /* DietPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DietPlanView.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5C /* MeasurementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasurementsView.swift; sourceTree = "<group>"; };
+		F1A2B3C4E5F60718293A4B11 /* PedometerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PedometerService.swift; sourceTree = "<group>"; };
+		F1A2B3C4E5F60718293A4B12 /* PostureReminderManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureReminderManager.swift; sourceTree = "<group>"; };
+		F1A2B3C4E5F60718293A4B13 /* HealthDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthDashboardView.swift; sourceTree = "<group>"; };
 		A802F398D810872E35B7CFFD /* NutriPulse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NutriPulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B4AF0E66A29565DEEF80C2DC /* NutriPulseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutriPulseApp.swift; sourceTree = "<group>"; };
 		C3571840693EF6DAD31272BF /* GroupJoinCreateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupJoinCreateSheet.swift; sourceTree = "<group>"; };
@@ -120,6 +126,7 @@
 				E54DE3706273372F04CF87EA /* Info.plist */,
 				80076D3D60233B1B6C181067 /* Assets.xcassets */,
 				B4AF0E66A29565DEEF80C2DC /* NutriPulseApp.swift */,
+				D1A2B3C4E5F60718293A4B01 /* Services */,
 				1D6A5AAAD0452C0582D777F3 /* State */,
 				F53F07FAED2735B83BD5C682 /* Theme */,
 				F3E5B61ACB3D942D0C643D2C /* Views */,
@@ -153,11 +160,29 @@
 			path = Today;
 			sourceTree = "<group>";
 		};
+		D1A2B3C4E5F60718293A4B01 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				F1A2B3C4E5F60718293A4B11 /* PedometerService.swift */,
+				F1A2B3C4E5F60718293A4B12 /* PostureReminderManager.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		D1A2B3C4E5F60718293A4B02 /* Health */ = {
+			isa = PBXGroup;
+			children = (
+				F1A2B3C4E5F60718293A4B13 /* HealthDashboardView.swift */,
+			);
+			path = Health;
+			sourceTree = "<group>";
+		};
 		F3E5B61ACB3D942D0C643D2C /* Views */ = {
 			isa = PBXGroup;
 			children = (
 				42843F78E2B45F6EB22753B6 /* AddMeal */,
 				4EE450BE8F0B3A680CDE09B8 /* DietAndVitamins */,
+				D1A2B3C4E5F60718293A4B02 /* Health */,
 				525448FD6866D4627F827EF4 /* Multiplayer */,
 				3EDAA7EC95A48F785C622A3D /* Onboarding */,
 				1B36CF9DA0C0A434D545B562 /* Profile */,
@@ -251,6 +276,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A93224D35BA379C4F3DCBC70 /* NutriPulseApp.swift in Sources */,
+				E1A2B3C4E5F60718293A4B11 /* PedometerService.swift in Sources */,
+				E1A2B3C4E5F60718293A4B12 /* PostureReminderManager.swift in Sources */,
+				E1A2B3C4E5F60718293A4B13 /* HealthDashboardView.swift in Sources */,
 				D83B178BB9E3CD9584DA5E98 /* AppStore.swift in Sources */,
 				E60A6822865E4381BDDBB96C /* NutriTheme.swift in Sources */,
 				91F291CEFFCA0DE51400780B /* AddMealSheet.swift in Sources */,

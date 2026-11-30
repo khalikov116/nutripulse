@@ -29,6 +29,8 @@ final class AppStore {
     var patterns: [FoodPattern] = []
     var groups: [GroupSummary] = []
     var measurements: [BodyMeasurement] = []
+    var wellnessByDate: [String: DailyWellnessLog] = [:]
+    var postureSettings = PostureReminderSettings()
     var selectedGroupLeaderboard: GroupLeaderboard?
     var historyPoints: [DayHistoryPoint] = []
 
@@ -108,6 +110,26 @@ final class AppStore {
         )
     }
 
+    var todayWellness: DailyWellnessLog {
+        let key = Self.dateKey(for: Date())
+        return wellnessByDate[key] ?? DailyWellnessLog(logDate: key)
+    }
+
+    var todayActivityAdvice: ActivityAdvice {
+        WellnessAnalyzer.evaluateActivity(
+            log: todayWellness,
+            profile: profile ?? UserProfile(),
+            plan: dailyPlan
+        )
+    }
+
+    var todayWaterRetentionRisk: WaterRetentionRisk {
+        WellnessAnalyzer.evaluateWaterRetention(
+            log: todayWellness,
+            profile: profile ?? UserProfile()
+        )
+    }
+
     var local14DayHistory: [DayHistoryPoint] {
         if !historyPoints.isEmpty {
             return historyPoints
@@ -144,6 +166,8 @@ final class AppStore {
         self.patterns = snapshot.patterns
         self.groups = snapshot.groups
         self.measurements = snapshot.measurements
+        self.wellnessByDate = snapshot.wellnessByDate
+        self.postureSettings = snapshot.postureSettings
         self.isLoaded = true
 
         await apiClient.configure(baseURLString: serverURL, deviceToken: deviceToken)
@@ -161,7 +185,9 @@ final class AppStore {
             mealsByDate: mealsByDate,
             patterns: patterns,
             groups: groups,
-            measurements: measurements
+            measurements: measurements,
+            wellnessByDate: wellnessByDate,
+            postureSettings: postureSettings
         )
         Task.detached { [cacheStore] in
             try? await cacheStore.save(snapshot)
@@ -282,6 +308,81 @@ final class AppStore {
         try? await apiClient.deleteMeasurement(id: measurement.id)
     }
 
+    func updateTodayWellness(_ transform: (inout DailyWellnessLog) -> Void) async {
+        let key = Self.dateKey(for: Date())
+        var log = wellnessByDate[key] ?? DailyWellnessLog(logDate: key)
+        transform(&log)
+        log.logDate = key
+        log.updatedAt = Date()
+        wellnessByDate[key] = log
+        persistSnapshot()
+
+        let input = DailyWellnessInput(from: log)
+        if let saved = try? await apiClient.upsertWellness(input) {
+            wellnessByDate[key] = saved
+            persistSnapshot()
+        }
+    }
+
+    func syncStepsFromPedometer() async {
+        guard let steps = await PedometerService.fetchTodaySteps() else { return }
+        await updateTodayWellness { log in
+            log.steps = steps
+            if log.activeCalories == 0 {
+                log.activeCalories = (Double(steps) * 0.042).rounded()
+            }
+            if log.source == "manual" {
+                log.source = "pedometer"
+            }
+        }
+        Haptics.notify(.success)
+    }
+
+    @discardableResult
+    func handleIncomingURL(_ url: URL) -> Bool {
+        guard let incoming = WellnessAnalyzer.parseHealthSyncURL(url) else {
+            return false
+        }
+        Task {
+            let key = incoming.logDate
+            var existing = wellnessByDate[key] ?? DailyWellnessLog(logDate: key)
+            if incoming.steps > 0 { existing.steps = incoming.steps }
+            if incoming.activeCalories > 0 { existing.activeCalories = incoming.activeCalories }
+            if let sleep = incoming.sleepHours { existing.sleepHours = sleep }
+            if let rhr = incoming.restingHr { existing.restingHr = rhr }
+            existing.source = "watch_shortcut"
+            existing.updatedAt = Date()
+            wellnessByDate[key] = existing
+            persistSnapshot()
+            Haptics.notify(.success)
+
+            let input = DailyWellnessInput(from: incoming)
+            if let saved = try? await apiClient.upsertWellness(input) {
+                wellnessByDate[key] = saved
+                persistSnapshot()
+            }
+        }
+        return true
+    }
+
+    func updatePostureSettings(_ settings: PostureReminderSettings) async -> Bool {
+        postureSettings = settings
+        persistSnapshot()
+        let ok = await PostureReminderManager.apply(settings)
+        if !ok && settings.enabled {
+            postureSettings.enabled = false
+            persistSnapshot()
+        }
+        return ok
+    }
+
+    func recordStretchSessionCompleted() async {
+        await updateTodayWellness { log in
+            log.stretchSessionsDone += 1
+        }
+        Haptics.notify(.success)
+    }
+
     func refreshAllFromServer() async {
         isSyncing = true
         defer { isSyncing = false }
@@ -300,6 +401,12 @@ final class AppStore {
             historyPoints = fetchedHistory
             if let remoteMeasurements = try? await apiClient.fetchMeasurements() {
                 measurements = remoteMeasurements
+            }
+            let todayKey = Self.dateKey(for: Date())
+            if let remoteWellness = try? await apiClient.fetchWellness(date: todayKey) {
+                if !remoteWellness.id.isEmpty {
+                    wellnessByDate[todayKey] = remoteWellness
+                }
             }
             persistSnapshot()
             connectionState = .connected(geminiConfigured: {

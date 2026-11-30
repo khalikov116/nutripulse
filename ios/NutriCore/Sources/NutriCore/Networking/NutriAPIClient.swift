@@ -213,4 +213,15 @@ public actor NutriAPIClient {
     public func deleteMeasurement(id: String) async throws {
         let _: [String: String] = try await request(path: "/api/v1/measurements/\(id)", method: "DELETE")
     }
+
+    public func fetchWellness(date: String) async throws -> DailyWellnessLog {
+        try await request(
+            path: "/api/v1/wellness/day",
+            queryItems: [URLQueryItem(name: "date", value: date)]
+        )
+    }
+
+    public func upsertWellness(_ input: DailyWellnessInput) async throws -> DailyWellnessLog {
+        try await request(path: "/api/v1/wellness/day", method: "POST", body: input)
+    }
 }

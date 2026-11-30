@@ -374,6 +374,42 @@ class BodyMeasurementOut(BaseModel):
     note: str
 
 
+class DailyWellnessIn(BaseModel):
+    log_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    steps: int | None = Field(default=None, ge=0, le=200000)
+    active_calories: float | None = Field(default=None, ge=0.0, le=10000.0)
+    sleep_hours: float | None = Field(default=None, ge=0.0, le=24.0)
+    sleep_quality: int | None = Field(default=None, ge=1, le=5)
+    resting_hr: int | None = Field(default=None, ge=30, le=220)
+    energy_level: int | None = Field(default=None, ge=1, le=5)
+    mood_level: int | None = Field(default=None, ge=1, le=5)
+    stress_level: int | None = Field(default=None, ge=1, le=5)
+    back_comfort: int | None = Field(default=None, ge=1, le=5)
+    muscle_soreness: bool | None = None
+    salty_or_late_meal: bool | None = None
+    stretch_sessions_done: int | None = Field(default=None, ge=0, le=50)
+    source: str = Field(default="manual", max_length=32)
+
+
+class DailyWellnessOut(BaseModel):
+    id: str
+    log_date: str
+    steps: int = 0
+    active_calories: float = 0.0
+    sleep_hours: float | None = None
+    sleep_quality: int | None = None
+    resting_hr: int | None = None
+    energy_level: int | None = None
+    mood_level: int | None = None
+    stress_level: int | None = None
+    back_comfort: int | None = None
+    muscle_soreness: bool = False
+    salty_or_late_meal: bool = False
+    stretch_sessions_done: int = 0
+    source: str = "manual"
+    updated_at: datetime
+
+
 class HealthResponse(BaseModel):
     status: str
     gemini_configured: bool

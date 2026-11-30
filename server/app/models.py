@@ -49,6 +49,9 @@ class User(Base):
     measurements: Mapped[list["BodyMeasurement"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    wellness_logs: Mapped[list["DailyWellness"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class VitaminPreference(Base):
@@ -198,3 +201,30 @@ class BodyMeasurement(Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
     user: Mapped["User"] = relationship(back_populates="measurements")
+
+
+class DailyWellness(Base):
+    """Daily Apple Watch / pedometer activity, sleep, wellbeing, and posture warm-up check-in."""
+
+    __tablename__ = "daily_wellness"
+    __table_args__ = (UniqueConstraint("user_id", "log_date", name="uq_user_wellness_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    log_date: Mapped[str] = mapped_column(String(10), index=True)
+    steps: Mapped[int] = mapped_column(Integer, default=0)
+    active_calories: Mapped[float] = mapped_column(Float, default=0.0)
+    sleep_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sleep_quality: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resting_hr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    energy_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mood_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stress_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    back_comfort: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    muscle_soreness: Mapped[bool] = mapped_column(Boolean, default=False)
+    salty_or_late_meal: Mapped[bool] = mapped_column(Boolean, default=False)
+    stretch_sessions_done: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(32), default="manual")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    user: Mapped["User"] = relationship(back_populates="wellness_logs")

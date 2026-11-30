@@ -306,3 +306,50 @@ async def test_body_measurements_checkin_and_profile_sync(client: AsyncClient):
     assert edema_data["adjusted_weight_kg"] == 80.1
     me_after_edema = (await client.get("/api/v1/users/me", headers=headers)).json()
     assert me_after_edema["profile"]["weight_kg"] == 80.1
+
+
+async def test_daily_wellness_upsert_and_watch_shortcut_merge(client: AsyncClient):
+    headers = {"X-Device-Token": "device-well-444"}
+    today = date.today().isoformat()
+
+    # Manual wellbeing entry
+    r1 = await client.post(
+        "/api/v1/wellness/day",
+        headers=headers,
+        json={
+            "log_date": today,
+            "energy_level": 4,
+            "mood_level": 5,
+            "stress_level": 2,
+            "back_comfort": 3,
+            "salty_or_late_meal": True,
+            "source": "manual",
+        },
+    )
+    assert r1.status_code == 200
+
+    # Watch shortcut updates steps, active_calories, sleep without wiping mood/stress
+    r2 = await client.post(
+        "/api/v1/wellness/day",
+        headers=headers,
+        json={
+            "log_date": today,
+            "steps": 11400,
+            "active_calories": 760.0,
+            "sleep_hours": 6.2,
+            "resting_hr": 61,
+            "source": "watch_shortcut",
+        },
+    )
+    assert r2.status_code == 200
+    data = r2.json()
+    assert data["steps"] == 11400
+    assert data["active_calories"] == 760.0
+    assert data["sleep_hours"] == 6.2
+    assert data["mood_level"] == 5
+    assert data["stress_level"] == 2
+    assert data["salty_or_late_meal"] is True
+
+    fetched = (await client.get(f"/api/v1/wellness/day?date={today}", headers=headers)).json()
+    assert fetched["steps"] == 11400
+    assert fetched["back_comfort"] == 3
