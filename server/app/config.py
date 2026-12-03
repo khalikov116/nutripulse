@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     """Server configuration settings."""
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     admin_device_token: str = ""
     database_url: str = "sqlite+aiosqlite:///./nutripulse.db"
     host: str = "0.0.0.0"

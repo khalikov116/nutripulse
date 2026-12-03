@@ -202,6 +202,12 @@ struct AddMealSheet: View {
                     .clipShape(Capsule())
             }
 
+            if !result.notes.isEmpty {
+                Text(result.notes)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if !result.warnings.isEmpty {
                 ForEach(result.warnings) { warning in
                     Label(warning.message, systemImage: "exclamationmark.triangle.fill")

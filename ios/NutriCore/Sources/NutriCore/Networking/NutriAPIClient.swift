@@ -36,8 +36,8 @@ public actor NutriAPIClient {
         self.deviceToken = deviceToken
 
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 45
+        config.timeoutIntervalForRequest = 35
+        config.timeoutIntervalForResource = 60
         self.session = URLSession(configuration: config)
 
         let enc = JSONEncoder()

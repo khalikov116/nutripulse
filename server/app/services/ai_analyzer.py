@@ -194,6 +194,123 @@ def _split_segments(text: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+async def _call_gemini_rest(
+    *,
+    api_key: str,
+    model: str,
+    system_instruction: str,
+    user_payload_json: str,
+    image_jpeg_bytes: bytes | None,
+    timeout_sec: int = 22,
+) -> str:
+    """Call Gemini REST API via curl (HTTP/2 + system proxy aware, stdin payload for photos)."""
+    import asyncio
+    import os
+
+    parts: list[dict[str, object]] = [{"text": user_payload_json}]
+    if image_jpeg_bytes:
+        parts.append(
+            {
+                "inline_data": {
+                    "mime_type": "image/jpeg",
+                    "data": base64.b64encode(image_jpeg_bytes).decode("ascii"),
+                }
+            }
+        )
+
+    body = json.dumps(
+        {
+            "system_instruction": {"parts": [{"text": system_instruction}]},
+            "contents": [{"parts": parts}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "temperature": 0.2,
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    cmd = [
+        "curl",
+        "-sS",
+        "--max-time",
+        str(timeout_sec),
+        "-H",
+        "Content-Type: application/json",
+        "-H",
+        f"x-goog-api-key: {api_key}",
+        "--data-binary",
+        "@-",
+        url,
+    ]
+    proxy = (os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "").strip()
+    if proxy:
+        cmd[1:1] = ["-x", proxy]
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout_bytes, stderr_bytes = await proc.communicate(input=body)
+    if proc.returncode != 0:
+        err_msg = stderr_bytes.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"curl error ({proc.returncode}): {err_msg}")
+
+    envelope = json.loads(stdout_bytes.decode("utf-8", errors="replace"))
+    if "error" in envelope:
+        raise RuntimeError(f"Gemini API error: {envelope['error']}")
+
+    candidates = envelope.get("candidates") or []
+    if not candidates:
+        raise RuntimeError("Gemini returned no candidates")
+    content_parts = (candidates[0].get("content") or {}).get("parts") or []
+    for part in content_parts:
+        if "text" in part and part["text"]:
+            return str(part["text"])
+    raise RuntimeError("Gemini candidate contained no text part")
+
+
+_CANONICAL_MICRO_KEYS: dict[str, str] = {
+    "vitamin_a": "vitamin_a",
+    "vitamin_a_mcg": "vitamin_a",
+    "vitamin_d": "vitamin_d",
+    "vitamin_d_mcg": "vitamin_d",
+    "vitamin_c": "vitamin_c",
+    "vitamin_c_mg": "vitamin_c",
+    "vitamin_e": "vitamin_e",
+    "vitamin_e_mg": "vitamin_e",
+    "vitamin_b12": "vitamin_b12",
+    "vitamin_b12_mcg": "vitamin_b12",
+    "folate": "folate",
+    "folate_mcg": "folate",
+    "iron": "iron",
+    "iron_mg": "iron",
+    "calcium": "calcium",
+    "calcium_mg": "calcium",
+    "magnesium": "magnesium",
+    "magnesium_mg": "magnesium",
+    "zinc": "zinc",
+    "zinc_mg": "zinc",
+    "potassium": "potassium",
+    "potassium_mg": "potassium",
+    "omega3": "omega3",
+    "omega_3": "omega3",
+    "omega3_g": "omega3",
+}
+
+
+def _normalize_micros(raw: dict[str, float]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for k, v in raw.items():
+        canon = _CANONICAL_MICRO_KEYS.get(k.lower().strip())
+        if canon and isinstance(v, (int, float)) and v > 0:
+            out[canon] = round(float(v), 2)
+    return out
+
+
 async def _analyze_with_gemini(
     text: str,
     image_bytes: bytes | None,
@@ -202,11 +319,6 @@ async def _analyze_with_gemini(
     api_key: str,
     model_name: str,
 ) -> tuple[list[MealItemSchema], str, list[str]]:
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(api_key=api_key)
-
     patterns_summary = [
         {
             "id": p.id,
@@ -232,36 +344,64 @@ async def _analyze_with_gemini(
     ]
 
     system_instruction = (
-        "Ты нутрициолог-аналитик приложения NutriPulse. Разбери приём пищи (по тексту и/или фото) на конкретные блюда. "
-        "Обязательно учитывай сохранённые паттерны пользователя: если указана цена в рублях (например 'курица на 350₽') "
-        "и в паттернах есть цена/граммы, масштабируй граммы и КБЖУ пропорционально цене и укажи matched_pattern_id. "
-        "Оценивай микронутриенты в ключевых единицах: vitamin_a (мкг), vitamin_d (мкг), vitamin_c (мг), vitamin_e (мг), "
-        "vitamin_b12 (мкг), folate (мкг), iron (мг), calcium (мг), magnesium (мг), zinc (мг), potassium (мг), omega3 (г). "
-        "Отвечай строго JSON по схеме: {items: [{name, grams, price_rub, calories, protein, fat, carbs, fiber, micronutrients, matched_pattern_id}], notes, warnings}."
+        "Ты — ведущий клинический нутрициолог и эксперт по визуальной оценке блюд приложения NutriPulse.\n"
+        "Твоя задача — максимально точно разобрать приём пищи (по тексту, фото или их комбинации) на отдельные блюда/компоненты и рассчитать вес в граммах, КБЖУ, клетчатку и 12 микронутриентов.\n\n"
+        "ПРАВИЛА ТОЧНОЙ ОЦЕНКИ:\n"
+        "1. ФОТОГРАФИИ ЕДЫ:\n"
+        "   - Оценивай реальный вес каждого компонента в граммах по масштабу тарелки (стандартная плоская тарелка 24–26 см, глубокая миска 350–500 мл, столовая ложка ~15–20 г, вилка ~19 см, стакан 250 мл).\n"
+        "   - Обязательно учитывай СПОСОБ ПРИГОТОВЛЕНИЯ и СКРЫТЫЕ ЖИРЫ: жарка на масле (+5–12 г жира к порции), панировка, фритюр, соусы (майонез, сырный, сливочный, заправка в салате), подлива, сыр.\n"
+        "   - Если на фото составное блюдо (плов, паста с соусом, бургер, шаурма, пицца, рамен, боул, комплексный обед), либо разбей его на понятные части, либо дай точную суммарную оценку с учётом всех ингредиентов и соуса в поле notes.\n"
+        "2. ТЕКСТ И ГОТОВЫЙ ВЕС:\n"
+        "   - Все значения КБЖУ считай для ГОТОВОГО (варёного/жареного/запечённого) блюда, если пользователь явно не написал 'в сухом/сыром виде'. Помни: варёные крупы и макароны содержат ~110–140 ккал на 100 г готового веса (а не 340–360 ккал сухого!).\n"
+        "   - Если пользователь указал точный вес ('гречка 180г') или количество ('3 яйца', '2 куска хлеба'), строго используй их.\n"
+        "3. ПАТТЕРНЫ И ЦЕНА В РУБЛЯХ:\n"
+        "   - Обязательно сверяйся с saved_patterns пользователя. Если указана цена в рублях (например 'курица на 350₽') и в паттернах есть цена/граммы, масштабируй граммы и КБЖУ пропорционально цене и укажи matched_pattern_id. Если пользователь НЕ указывал цену в рублях, ставь price_rub: null.\n"
+        "4. ФИЗИЧЕСКАЯ КОНСИСТЕНТНОСТЬ КБЖУ:\n"
+        "   - Проверяй каждое блюдо: calories должны соответствовать формуле (protein * 4 + fat * 9 + carbs * 4 + fiber * 2) с погрешностью не более 8%. Не занижай жиры в ресторанной/жареной еде и выпечке.\n"
+        "5. МИКРОНУТРИЕНТЫ (используй СТРОГО эти ключи без суффиксов за всю порцию блюда):\n"
+        "   - vitamin_a (мкг RAE), vitamin_d (мкг), vitamin_c (мг), vitamin_e (мг), vitamin_b12 (мкг), folate (мкг), iron (мг), calcium (мг), magnesium (мг), zinc (мг), potassium (мг), omega3 (г).\n"
+        "6. ФОРМАТ ОТВЕТА:\n"
+        "   - В поле notes кратко (1–2 предложения на русском) поясни, как оценена порция и способ готовки (например: 'Учтена жарка на масле и сливочный соус').\n"
+        "   - Отвечай СТРОГО валидным JSON по схеме: "
+        "{items: [{name, grams, price_rub, calories, protein, fat, carbs, fiber, micronutrients, matched_pattern_id}], notes, warnings}."
     )
 
-    prompt_payload = {
-        "user_text": text,
-        "saved_patterns": patterns_summary,
-        "tracked_vitamins_focus": focus_vitamins,
-    }
-
-    contents: list[object] = [json.dumps(prompt_payload, ensure_ascii=False)]
-    if image_bytes:
-        prepared = _prepare_image_bytes(image_bytes)
-        contents.append(types.Part.from_bytes(data=prepared, mime_type="image/jpeg"))
-
-    response = await client.aio.models.generate_content(
-        model=model_name,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
+    prompt_payload = json.dumps(
+        {
+            "user_text": text,
+            "saved_patterns": patterns_summary,
+            "tracked_vitamins_focus": focus_vitamins,
+        },
+        ensure_ascii=False,
     )
+    prepared_image = _prepare_image_bytes(image_bytes) if image_bytes else None
 
-    raw_json = (response.text or "").strip()
+    candidate_models = [model_name]
+    for fallback_model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"):
+        if fallback_model not in candidate_models:
+            candidate_models.append(fallback_model)
+
+    raw_json = ""
+    last_exc: Exception | None = None
+    for candidate in candidate_models:
+        try:
+            raw_json = (
+                await _call_gemini_rest(
+                    api_key=api_key,
+                    model=candidate,
+                    system_instruction=system_instruction,
+                    user_payload_json=prompt_payload,
+                    image_jpeg_bytes=prepared_image,
+                )
+            ).strip()
+            if raw_json:
+                break
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("Gemini model %s failed (%s), trying next candidate if available", candidate, exc)
+    if not raw_json:
+        raise last_exc or RuntimeError("Empty response from Gemini")
+
     if raw_json.startswith("```"):
         raw_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.DOTALL)
     parsed = _GeminiResponseModel.model_validate_json(raw_json)
@@ -275,7 +415,7 @@ async def _analyze_with_gemini(
             fat=round(i.fat, 1),
             carbs=round(i.carbs, 1),
             fiber=round(i.fiber, 1),
-            micronutrients={k: round(v, 2) for k, v in i.micronutrients.items()},
+            micronutrients=_normalize_micros(i.micronutrients),
             matched_pattern_id=i.matched_pattern_id,
         )
         for i in parsed.items
