@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct NutriPulseApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store = AppStore()
 
     var body: some Scene {
@@ -18,6 +19,13 @@ struct NutriPulseApp: App {
                         .onOpenURL { url in
                             _ = store.handleIncomingURL(url)
                         }
+                }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active && store.isLoaded {
+                    Task {
+                        await store.reconnectIfNeeded()
+                    }
                 }
             }
         }

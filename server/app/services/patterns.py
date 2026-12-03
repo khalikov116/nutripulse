@@ -10,8 +10,12 @@ from app.schemas import MealItemSchema
 
 
 PRICE_REGEX = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:₽|руб(?:л(?:ей|я)?)?\.?|р\.?(?=\s|$|[,;.]))", re.IGNORECASE)
+YUAN_PRICE_REGEX = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:¥|юан(?:ей|я|ь)?|cny|rmb)(?=\s|$|[,;.])", re.IGNORECASE)
 GRAMS_REGEX = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:кг|гр?\.?(?=\s|$|[,;.])|грамм(?:а|ов)?)", re.IGNORECASE)
 KG_CHECK_REGEX = re.compile(r"(\d+(?:[.,]\d+)?)\s*кг", re.IGNORECASE)
+
+_BONE_IN_KEYWORDS = ("на кости", "окороч", "голен", "крыл", "бедр", "ребр", "рульк")
+_BREAST_KEYWORDS = ("грудк", "филе", "индейк")
 
 
 def normalize_ru(text: str) -> str:
@@ -29,6 +33,36 @@ def extract_price_rub(text: str) -> float | None:
         return val if val > 0 else None
     except ValueError:
         return None
+
+
+def extract_price_yuan(text: str) -> float | None:
+    """Extract yuan amount from text like '16.4 ¥', '12 юаней', '8 CNY'."""
+    match = YUAN_PRICE_REGEX.search(normalize_ru(text))
+    if not match:
+        return None
+    try:
+        val = float(match.group(1).replace(",", "."))
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
+def estimate_edible_grams_from_yuan(text: str, yuan: float) -> tuple[float, float, bool] | None:
+    """Convert yuan price to (edible_grams, total_grams, is_bone_in) using canteen rates:
+    - Chicken breast / boneless fillet: 4 CNY / 100g (100% edible)
+    - Meat on the bone: 5 CNY / 100g total bone-in weight (~67% edible after bone)
+    """
+    if yuan <= 0:
+        return None
+    norm = normalize_ru(text)
+    if any(kw in norm for kw in _BONE_IN_KEYWORDS):
+        total_grams = round((yuan / 5.0) * 100.0, 1)
+        edible_grams = round(total_grams * 0.67, 1)
+        return edible_grams, total_grams, True
+    if any(kw in norm for kw in _BREAST_KEYWORDS) or "куриц" in norm or "мяс" in norm:
+        grams = round((yuan / 4.0) * 100.0, 1)
+        return grams, grams, False
+    return None
 
 
 def extract_grams(text: str) -> float | None:

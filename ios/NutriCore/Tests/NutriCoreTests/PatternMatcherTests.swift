@@ -6,6 +6,10 @@ struct PatternMatcherTests {
         #expect(PatternMatcher.parsePriceRub(from: "курица на 350₽") == 350)
         #expect(PatternMatcher.parsePriceRub(from: "курица 450 руб") == 450)
         #expect(PatternMatcher.parsePriceRub(from: "курица 299,5р") == 299.5)
+        #expect(PatternMatcher.parsePriceYuan(from: "окорочка на 16.4 ¥") == 16.4)
+        #expect(PatternMatcher.parsePriceYuan(from: "грудка 12 юаней") == 12.0)
+        #expect(PatternMatcher.estimateEdibleGramsFromYuan(text: "куриная грудка 12 юаней", yuan: 12) == 300.0)
+        #expect(PatternMatcher.estimateEdibleGramsFromYuan(text: "мясо на кости 16.4 юаня", yuan: 16.4) == 219.8)
         #expect(PatternMatcher.parseGrams(from: "гречка 150г") == 150)
         #expect(PatternMatcher.parseGrams(from: "рис 0.5 кг") == 500)
     }

@@ -3,8 +3,10 @@
 from app.models import FoodPattern
 from app.services.patterns import (
     compute_grams_from_pattern,
+    estimate_edible_grams_from_yuan,
     extract_grams,
     extract_price_rub,
+    extract_price_yuan,
     match_segment_against_patterns,
 )
 
@@ -13,8 +15,16 @@ def test_extract_price_and_grams():
     assert extract_price_rub("курица на 350₽") == 350.0
     assert extract_price_rub("курица 450 руб") == 450.0
     assert extract_price_rub("курица 299.5р") == 299.5
+    assert extract_price_yuan("окорочка на 16.4 ¥") == 16.4
+    assert extract_price_yuan("грудка 12 юаней") == 12.0
     assert extract_grams("гречка 150г") == 150.0
     assert extract_grams("рис 0.5 кг") == 500.0
+
+    breast = estimate_edible_grams_from_yuan("куриная грудка на 12 юаней", 12.0)
+    assert breast == (300.0, 300.0, False)
+
+    bone_in = estimate_edible_grams_from_yuan("мясо на кости на 16.4 ¥", 16.4)
+    assert bone_in == (219.8, 328.0, True)
 
 
 def test_price_pattern_scaling():

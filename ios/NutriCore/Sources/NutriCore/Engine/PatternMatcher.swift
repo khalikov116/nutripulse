@@ -15,6 +15,7 @@ public enum PatternMatcher {
 
     private static let builtinFoods: [BuiltinFood] = [
         BuiltinFood(name: "Куриная грудка", keywords: ["курица", "куриная грудка", "филе куриное", "грудка"], defaultGrams: 180, kcal: 113, protein: 23.6, fat: 1.9, carbs: 0.4, fiber: 0, micros: ["vitamin_b12": 0.3, "potassium": 256, "magnesium": 29, "zinc": 1.0, "vitamin_a": 6]),
+        BuiltinFood(name: "Курица на кости (окорочок / бедро)", keywords: ["окорочок", "окорочка", "на кости", "бедро куриное", "голень куриная", "крылья куриные"], defaultGrams: 200, kcal: 215, protein: 19.0, fat: 15.0, carbs: 0, fiber: 0, micros: ["vitamin_b12": 0.4, "zinc": 1.6, "iron": 1.0, "potassium": 220, "vitamin_a": 28]),
         BuiltinFood(name: "Индейка филе", keywords: ["индейка", "филе индейки"], defaultGrams: 180, kcal: 115, protein: 24.0, fat: 1.6, carbs: 0, fiber: 0, micros: ["zinc": 1.7, "potassium": 249, "iron": 0.9, "vitamin_a": 4]),
         BuiltinFood(name: "Говядина постная", keywords: ["говядина", "стейк", "мясо"], defaultGrams: 180, kcal: 187, protein: 18.9, fat: 12.4, carbs: 0, fiber: 0, micros: ["iron": 2.7, "zinc": 4.8, "vitamin_b12": 2.6, "potassium": 318]),
         BuiltinFood(name: "Печень говяжья", keywords: ["печень", "печенка"], defaultGrams: 150, kcal: 135, protein: 20.4, fat: 3.6, carbs: 3.9, fiber: 0, micros: ["vitamin_a": 4970, "iron": 6.5, "vitamin_b12": 59, "folate": 290, "zinc": 4]),
@@ -63,6 +64,37 @@ public enum PatternMatcher {
         let numStr = String(norm[numRange]).replacingOccurrences(of: ",", with: ".")
         guard let value = Double(numStr), value > 0 else { return nil }
         return value
+    }
+
+    public static func parsePriceYuan(from text: String) -> Double? {
+        let norm = normalizeRu(text)
+        let pattern = #"(\d+(?:[.,]\d+)?)\s*(?:¥|юан(?:ей|я|ь)?|cny|rmb)(?=\s|$|[,;.])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let range = NSRange(norm.startIndex..., in: norm)
+        guard let match = regex.firstMatch(in: norm, range: range),
+              let numRange = Range(match.range(at: 1), in: norm) else {
+            return nil
+        }
+        let numStr = String(norm[numRange]).replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(numStr), value > 0 else { return nil }
+        return value
+    }
+
+    public static func estimateEdibleGramsFromYuan(text: String, yuan: Double) -> Double? {
+        guard yuan > 0 else { return nil }
+        let norm = normalizeRu(text)
+        let boneInKeywords = ["на кости", "окороч", "голен", "крыл", "бедр", "ребр", "рульк"]
+        if boneInKeywords.contains(where: { norm.contains($0) }) {
+            let totalGrams = (yuan / 5.0) * 100.0
+            return (totalGrams * 0.67).rounded(toPlaces: 1)
+        }
+        let breastKeywords = ["грудк", "филе", "индейк", "куриц", "мяс"]
+        if breastKeywords.contains(where: { norm.contains($0) }) {
+            return ((yuan / 4.0) * 100.0).rounded(toPlaces: 1)
+        }
+        return nil
     }
 
     public static func parseGrams(from text: String) -> Double? {
@@ -171,9 +203,12 @@ public enum PatternMatcher {
             }
             if let entry = best {
                 let price = parsePriceRub(from: seg)
+                let yuanPrice = parsePriceYuan(from: seg)
                 let grams: Double
                 if let g = parseGrams(from: seg) {
-                    grams = g
+                    grams = entry.name.hasPrefix("Курица на кости") ? (g * 0.67).rounded(toPlaces: 1) : g
+                } else if let yp = yuanPrice, let resolved = estimateEdibleGramsFromYuan(text: seg, yuan: yp) {
+                    grams = resolved
                 } else if let p = price, norm.contains("кури") {
                     grams = ((p / 420.0) * 1000.0).rounded(toPlaces: 1)
                 } else {

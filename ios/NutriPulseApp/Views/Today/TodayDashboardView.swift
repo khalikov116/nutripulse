@@ -110,14 +110,24 @@ struct TodayDashboardView: View {
             }
             .padding(.horizontal, 4)
         case .offline:
-            HStack(spacing: 6) {
-                Circle().fill(.orange).frame(width: 8, height: 8)
-                Text("Автономный режим · данные сохраняются на iPhone")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            Button {
+                Task { await store.reconnectIfNeeded() }
+            } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(.orange).frame(width: 8, height: 8)
+                    Text("Автономный режим (\(store.serverURL)) · нажмите для повтора")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
+            .buttonStyle(.plain)
         default:
             EmptyView()
         }

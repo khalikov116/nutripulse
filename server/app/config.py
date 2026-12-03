@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./nutripulse.db"
     host: str = "0.0.0.0"
     port: int = 8000
-    app_version: str = "1.0.0"
+    app_version: str = "1.3.0"
 
     model_config = SettingsConfigDict(
         env_file=".env",

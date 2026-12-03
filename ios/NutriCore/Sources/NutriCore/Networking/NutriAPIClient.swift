@@ -28,6 +28,7 @@ public actor NutriAPIClient {
     private var baseURLString: String
     private var deviceToken: String
     private let session: URLSession
+    private let directLanSession: URLSession
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
@@ -39,6 +40,12 @@ public actor NutriAPIClient {
         config.timeoutIntervalForRequest = 35
         config.timeoutIntervalForResource = 60
         self.session = URLSession(configuration: config)
+
+        let lanConfig = URLSessionConfiguration.default
+        lanConfig.timeoutIntervalForRequest = 35
+        lanConfig.timeoutIntervalForResource = 60
+        lanConfig.connectionProxyDictionary = [:]
+        self.directLanSession = URLSession(configuration: lanConfig)
 
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
@@ -97,10 +104,11 @@ public actor NutriAPIClient {
             req.httpBody = try encoder.encode(body)
         }
 
+        let activeSession: URLSession = Self.isPrivateOrLocalHost(url.host) ? directLanSession : session
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            (data, response) = try await activeSession.data(for: req)
         } catch {
             throw NutriAPIError.networkUnavailable(error.localizedDescription)
         }
@@ -223,5 +231,22 @@ public actor NutriAPIClient {
 
     public func upsertWellness(_ input: DailyWellnessInput) async throws -> DailyWellnessLog {
         try await request(path: "/api/v1/wellness/day", method: "POST", body: input)
+    }
+
+    private static func isPrivateOrLocalHost(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        if h == "localhost" || h == "127.0.0.1" || h.hasSuffix(".local") {
+            return true
+        }
+        if h.hasPrefix("192.168.") || h.hasPrefix("10.") || h.hasPrefix("100.") {
+            return true
+        }
+        if h.hasPrefix("172.") {
+            let parts = h.split(separator: ".")
+            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
+                return true
+            }
+        }
+        return false
     }
 }

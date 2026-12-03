@@ -1,8 +1,24 @@
 import SwiftUI
 import PhotosUI
+import CoreTransferable
+import UniformTypeIdentifiers
 import NutriCore
 #if canImport(UIKit)
 import UIKit
+
+private struct PickedFoodPhoto: Transferable {
+    let jpegData: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { rawData in
+            if let image = UIImage(data: rawData),
+               let jpeg = image.jpegData(compressionQuality: 0.85) {
+                return PickedFoodPhoto(jpegData: jpeg)
+            }
+            return PickedFoodPhoto(jpegData: rawData)
+        }
+    }
+}
 #endif
 
 enum AddMealInitialMode: Int {
@@ -23,7 +39,10 @@ struct AddMealSheet: View {
     @State private var inputText = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var attachedImageData: Data?
+    @State private var isLoadingPhoto = false
+    @State private var photoLoadError: String?
     @State private var showCamera = false
+    @FocusState private var isInputFocused: Bool
 
     @State private var isAnalyzing = false
     @State private var analysisResult: AnalyzeMealResponse?
@@ -79,25 +98,57 @@ struct AddMealSheet: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(NutriTheme.groupedBackground)
             .navigationTitle("Записать еду")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button("Отмена") {
+                        dismissKeyboard()
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isInputFocused {
+                        Button("Готово") {
+                            dismissKeyboard()
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Скрыть клавиатуру") {
+                        dismissKeyboard()
+                    }
+                    .fontWeight(.semibold)
                 }
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
+                dismissKeyboard()
+                isLoadingPhoto = true
+                photoLoadError = nil
                 Task {
+                    defer { isLoadingPhoto = false }
+                    #if canImport(UIKit)
+                    if let picked = try? await newItem.loadTransferable(type: PickedFoodPhoto.self) {
+                        attachedImageData = picked.jpegData
+                        return
+                    }
+                    #endif
                     if let data = try? await newItem.loadTransferable(type: Data.self) {
                         attachedImageData = data
+                    } else {
+                        photoLoadError = "Не удалось загрузить это фото (проверьте загрузку из iCloud или сделайте снимок камерой)."
                     }
                 }
             }
             #if canImport(UIKit)
             .sheet(isPresented: $showCamera) {
                 CameraPicker { data in
+                    photoLoadError = nil
                     attachedImageData = data
                 }
             }
@@ -108,20 +159,21 @@ struct AddMealSheet: View {
     private var textOrPhotoSection: some View {
         VStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Опишите, что съели, или прикрепите фото")
+                Text("Опишите еду и/или прикрепите фото")
                     .font(.headline)
 
                 TextField(
-                    "Например: курица на 350₽ и гречка 150г",
+                    "Например: грудка на 12¥, рис 200г (можно вместе с фото)",
                     text: $inputText,
                     axis: .vertical
                 )
-                .lineLimit(3...6)
+                .lineLimit(2...5)
                 .textFieldStyle(.roundedBorder)
+                .focused($isInputFocused)
 
                 HStack(spacing: 10) {
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        Label("Галерея", systemImage: "photo.on.rectangle")
+                        Label(attachedImageData == nil ? "Галерея" : "Заменить фото", systemImage: "photo.on.rectangle")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -129,6 +181,7 @@ struct AddMealSheet: View {
                     #if canImport(UIKit)
                     if CameraPicker.isCameraAvailable {
                         Button {
+                            dismissKeyboard()
                             showCamera = true
                         } label: {
                             Label("Камера", systemImage: "camera")
@@ -139,30 +192,70 @@ struct AddMealSheet: View {
                     #endif
                 }
 
+                if isLoadingPhoto {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Загружаем фото...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let photoLoadError {
+                    Label(photoLoadError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
                 if let data = attachedImageData {
                     #if canImport(UIKit)
                     if let uiImage = UIImage(data: data) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(uiImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(maxWidth: .infinity, maxHeight: 180)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                            Button {
-                                attachedImageData = nil
-                                selectedPhotoItem = nil
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.title2)
-                                    .foregroundStyle(.white, .black.opacity(0.6))
+                        VStack(alignment: .leading, spacing: 6) {
+                            ZStack(alignment: .topTrailing) {
+                                Color.clear
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 180)
+                                    .overlay {
+                                        Image(uiImage: uiImage)
+                                            .resizable()
+                                            .scaledToFill()
+                                    }
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .contentShape(RoundedRectangle(cornerRadius: 14))
+
+                                Button {
+                                    attachedImageData = nil
+                                    selectedPhotoItem = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title2)
+                                        .padding(8)
+                                        .foregroundStyle(.white, .black.opacity(0.65))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .padding(8)
+                            Text(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? "Фото прикреплено. Можете также дописать вес или цену (например «окорочка на 16.4¥») в поле выше."
+                                 : "Фото + ваше текстовое уточнение будут отправлены в ИИ вместе.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     #endif
                 }
 
+                if case .offline = store.connectionState {
+                    Label(
+                        "Нет связи с \(store.serverURL). Укажите актуальный адрес в Профиль → Сервер, иначе сработает офлайн-расчёт без ИИ.",
+                        systemImage: "wifi.exclamationmark"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                }
+
                 Button {
+                    dismissKeyboard()
                     Task { await runAnalysis() }
                 } label: {
                     HStack {
@@ -197,8 +290,8 @@ struct AddMealSheet: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.15))
-                    .foregroundStyle(Color.accentColor)
+                    .background((result.analysisMode == "fallback" ? Color.orange : Color.accentColor).opacity(0.15))
+                    .foregroundStyle(result.analysisMode == "fallback" ? .orange : Color.accentColor)
                     .clipShape(Capsule())
             }
 
@@ -410,6 +503,13 @@ struct AddMealSheet: View {
         .nutriCard()
     }
 
+    private func dismissKeyboard() {
+        isInputFocused = false
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
     private func runAnalysis() async {
         isAnalyzing = true
         defer { isAnalyzing = false }
@@ -431,7 +531,7 @@ struct AddMealSheet: View {
         switch mode {
         case "gemini": "Gemini AI"
         case "pattern": "Паттерн"
-        default: "Локальный расчёт"
+        default: "⚠️ Без ИИ (офлайн)"
         }
     }
 }

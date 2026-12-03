@@ -21,8 +21,10 @@ from app.schemas import (
 )
 from app.services.nutrition import evaluate_vitamin_warnings
 from app.services.patterns import (
+    estimate_edible_grams_from_yuan,
     extract_grams,
     extract_price_rub,
+    extract_price_yuan,
     match_segment_against_patterns,
     normalize_ru,
 )
@@ -46,6 +48,7 @@ class FoodDBEntry:
 # Built-in fallback food table (per 100g) covering common Russian foods and vitamin-rich foods
 BUILTIN_FOODS: tuple[FoodDBEntry, ...] = (
     FoodDBEntry("Куриная грудка", ("курица", "куриная грудка", "филе куриное", "грудка"), 180.0, 113.0, 23.6, 1.9, 0.4, 0.0, {"vitamin_b12": 0.3, "potassium": 256.0, "magnesium": 29.0, "zinc": 1.0, "vitamin_a": 6.0}),
+    FoodDBEntry("Курица на кости (окорочок / бедро)", ("окорочок", "окорочка", "на кости", "бедро куриное", "голень куриная", "крылья куриные"), 200.0, 215.0, 19.0, 15.0, 0.0, 0.0, {"vitamin_b12": 0.4, "zinc": 1.6, "iron": 1.0, "potassium": 220.0, "vitamin_a": 28.0}),
     FoodDBEntry("Индейка филе", ("индейка", "филе индейки"), 180.0, 115.0, 24.0, 1.6, 0.0, 0.0, {"zinc": 1.7, "potassium": 249.0, "iron": 0.9, "vitamin_a": 4.0}),
     FoodDBEntry("Говядина постная", ("говядина", "стейк", "мясо"), 180.0, 187.0, 18.9, 12.4, 0.0, 0.0, {"iron": 2.7, "zinc": 4.8, "vitamin_b12": 2.6, "potassium": 318.0}),
     FoodDBEntry("Печень говяжья", ("печень", "печенка", "говяжья печень", "куриная печень"), 150.0, 135.0, 20.4, 3.6, 3.9, 0.0, {"vitamin_a": 4970.0, "iron": 6.5, "vitamin_b12": 59.0, "folate": 290.0, "zinc": 4.0}),
@@ -168,12 +171,19 @@ def _match_builtin_segment(segment: str) -> MealItemSchema | None:
 
     grams = extract_grams(segment)
     price = extract_price_rub(segment)
+    yuan_price = extract_price_yuan(segment)
     if grams is None:
-        # Rough fallback if user passed price for chicken/meat without a learned pattern
-        if price and "кури" in norm:
+        if yuan_price is not None:
+            resolved = estimate_edible_grams_from_yuan(segment, yuan_price)
+            grams = resolved[0] if resolved else best.default_grams
+        # Rough fallback if user passed ruble price for chicken/meat without a learned pattern
+        elif price and "кури" in norm:
             grams = round((price / 420.0) * 1000.0, 1)
         else:
             grams = best.default_grams
+    elif yuan_price is not None and best.name.startswith("Курица на кости"):
+        # If user gave bone-in weight (e.g. 328g), convert to edible portion (~67%)
+        grams = round(grams * 0.67, 1)
 
     factor = grams / 100.0
     return MealItemSchema(
@@ -353,9 +363,14 @@ async def _analyze_with_gemini(
         "   - Если на фото составное блюдо (плов, паста с соусом, бургер, шаурма, пицца, рамен, боул, комплексный обед), либо разбей его на понятные части, либо дай точную суммарную оценку с учётом всех ингредиентов и соуса в поле notes.\n"
         "2. ТЕКСТ И ГОТОВЫЙ ВЕС:\n"
         "   - Все значения КБЖУ считай для ГОТОВОГО (варёного/жареного/запечённого) блюда, если пользователь явно не написал 'в сухом/сыром виде'. Помни: варёные крупы и макароны содержат ~110–140 ккал на 100 г готового веса (а не 340–360 ккал сухого!).\n"
-        "   - Если пользователь указал точный вес ('гречка 180г') или количество ('3 яйца', '2 куска хлеба'), строго используй их.\n"
-        "3. ПАТТЕРНЫ И ЦЕНА В РУБЛЯХ:\n"
-        "   - Обязательно сверяйся с saved_patterns пользователя. Если указана цена в рублях (например 'курица на 350₽') и в паттернах есть цена/граммы, масштабируй граммы и КБЖУ пропорционально цене и укажи matched_pattern_id. Если пользователь НЕ указывал цену в рублях, ставь price_rub: null.\n"
+        "   - Если указан вес продукта с НЕИСЬЕДОБНОЙ частью ('на кости', 'окорочка на кости 328г', 'крылья на кости', 'в скорлупе', 'банан/апельсин в кожуре'), вычитай кости/скорлупу/кожуру (~30–35% для окорочков и крыльев на кости, ~12% для яиц в скорлупе, ~25–30% для кожуры) и указывай в grams и КБЖУ именно СЪЕДОБНУЮ часть, пояснив это в notes.\n"
+        "   - Если пользователь указал точный чистый вес ('гречка 180г') или количество ('3 яйца', '2 куска хлеба'), строго используй их.\n"
+        "3. ПАТТЕРНЫ И ЦЕНЫ (В ЮАНЯХ ¥ И РУБЛЯХ ₽):\n"
+        "   - ЦЕНЫ В СТОЛОВОЙ ПОЛЬЗОВАТЕЛЯ В ЮАНЯХ (¥ / юани / CNY):\n"
+        "     * Куриная грудка / филе без кости стоит 4 ¥ за 100 г (100% съедобная часть, например 12 ¥ = 300 г).\n"
+        "     * Мясо на кости (куриные окорочка, бёдра, голени, крылья, рёбра и др.) стоит 5 ¥ за 100 г ОБЩЕГО веса с костью (например, 16.4 ¥ = 328 г общего веса с костью → вычитаем ~33% веса кости → ~220 г съедобной части). В grams и КБЖУ записывай именно СЪЕДОБНУЮ часть (~67% от общего веса с костью), а в notes укажи общий вес с костью и сумму в юанях.\n"
+        "     * Если цена указана в юанях, поле price_rub оставляй null.\n"
+        "   - Также сверяйся с saved_patterns пользователя: если указана цена в рублях (например 'курица на 350₽') и в паттернах есть цена/граммы, масштабируй граммы и КБЖУ пропорционально цене и укажи matched_pattern_id. Если пользователь НЕ указывал цену в рублях, ставь price_rub: null.\n"
         "4. ФИЗИЧЕСКАЯ КОНСИСТЕНТНОСТЬ КБЖУ:\n"
         "   - Проверяй каждое блюдо: calories должны соответствовать формуле (protein * 4 + fat * 9 + carbs * 4 + fiber * 2) с погрешностью не более 8%. Не занижай жиры в ресторанной/жареной еде и выпечке.\n"
         "5. МИКРОНУТРИЕНТЫ (используй СТРОГО эти ключи без суффиксов за всю порцию блюда):\n"
@@ -405,21 +420,30 @@ async def _analyze_with_gemini(
     if raw_json.startswith("```"):
         raw_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.DOTALL)
     parsed = _GeminiResponseModel.model_validate_json(raw_json)
-    items = [
-        MealItemSchema(
-            name=i.name,
-            grams=round(i.grams, 1),
-            price_rub=round(i.price_rub, 1) if i.price_rub else None,
-            calories=round(i.calories, 1),
-            protein=round(i.protein, 1),
-            fat=round(i.fat, 1),
-            carbs=round(i.carbs, 1),
-            fiber=round(i.fiber, 1),
-            micronutrients=_normalize_micros(i.micronutrients),
-            matched_pattern_id=i.matched_pattern_id,
+    items: list[MealItemSchema] = []
+    for i in parsed.items:
+        p = round(i.protein, 1)
+        f = round(i.fat, 1)
+        c = round(i.carbs, 1)
+        fib = round(i.fiber, 1)
+        cal = round(i.calories, 1)
+        macro_kcal = round(p * 4.0 + f * 9.0 + c * 4.0 + fib * 2.0, 1)
+        if macro_kcal > 20.0 and abs(cal - macro_kcal) / macro_kcal > 0.15:
+            cal = macro_kcal
+        items.append(
+            MealItemSchema(
+                name=i.name,
+                grams=round(i.grams, 1),
+                price_rub=round(i.price_rub, 1) if i.price_rub else None,
+                calories=cal,
+                protein=p,
+                fat=f,
+                carbs=c,
+                fiber=fib,
+                micronutrients=_normalize_micros(i.micronutrients),
+                matched_pattern_id=i.matched_pattern_id,
+            )
         )
-        for i in parsed.items
-    ]
     return items, parsed.notes, parsed.warnings
 
 

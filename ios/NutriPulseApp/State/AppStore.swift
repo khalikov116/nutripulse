@@ -201,6 +201,13 @@ final class AppStore {
         await testServerConnection()
     }
 
+    func reconnectIfNeeded() async {
+        await testServerConnection()
+        if case .connected = connectionState, profile != nil {
+            await refreshAllFromServer()
+        }
+    }
+
     func testServerConnection() async {
         connectionState = .checking
         do {
@@ -387,11 +394,13 @@ final class AppStore {
         isSyncing = true
         defer { isSyncing = false }
         do {
+            async let healthTask = apiClient.health()
             async let dayTask = apiClient.fetchDaySummary(date: selectedDateKey)
             async let patternsTask = apiClient.fetchPatterns()
             async let groupsTask = apiClient.fetchGroups()
             async let historyTask = apiClient.fetchHistory(days: 14)
 
+            let healthStatus = try? await healthTask
             let (daySummary, fetchedPatterns, fetchedGroups, fetchedHistory) = try await (
                 dayTask, patternsTask, groupsTask, historyTask
             )
@@ -409,10 +418,11 @@ final class AppStore {
                 }
             }
             persistSnapshot()
-            connectionState = .connected(geminiConfigured: {
+            let fallbackGemini: Bool = {
                 if case .connected(let g) = connectionState { return g }
-                return false
-            }())
+                return true
+            }()
+            connectionState = .connected(geminiConfigured: healthStatus?.geminiConfigured ?? fallbackGemini)
         } catch {
             // Keep cached data seamlessly
         }
@@ -450,12 +460,42 @@ final class AppStore {
         do {
             return try await apiClient.analyzeMeal(request)
         } catch {
-            return PatternMatcher.estimateLocalFallback(
+            var fallback = PatternMatcher.estimateLocalFallback(
                 text: text,
                 patterns: patterns,
                 plan: dailyPlan,
                 currentDailyMicros: micronutrientsForSelectedDate
             )
+            var warnings = fallback.warnings
+            let reason = error.localizedDescription
+            if imageData != nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                warnings.insert(
+                    MealWarning(
+                        level: "alert",
+                        message: "Фото не распознано: нет связи с сервером ИИ (\(reason)). Проверьте адрес сервера в Профиле или Wi-Fi."
+                    ),
+                    at: 0
+                )
+            } else {
+                warnings.insert(
+                    MealWarning(
+                        level: "alert",
+                        message: "Сервер ИИ недоступен (\(reason)) — применён упрощённый офлайн-расчёт без нейросети."
+                    ),
+                    at: 0
+                )
+            }
+            fallback = AnalyzeMealResponse(
+                items: fallback.items,
+                totals: fallback.totals,
+                micronutrients: fallback.micronutrients,
+                warnings: warnings,
+                suggestedPatterns: fallback.suggestedPatterns,
+                notes: fallback.notes,
+                analysisMode: fallback.analysisMode,
+                inputSource: fallback.inputSource
+            )
+            return fallback
         }
     }
 
